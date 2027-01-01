@@ -1,0 +1,68 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if [ -d "/Applications/Xcode_14.3.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_14.3.1.app
+          elif [ -d "/Applications/Xcode_14.3.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_14.3.app
+          elif [ -d "/Applications/Xcode_14.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_14.2.app
+          elif [ -d "/Applications/Xcode_14.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_14.1.app
+          else
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks || true
+
+      - name: Build archive (unsigned)
+        run: |
+          set -e
+          xcodebuild \
+            -project Anonycord.xcodeproj \
+            -scheme Anonycord \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Anonycord.xcarchive \
+            clean archive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package IPA
+        run: |
+          APP_PATH="build/Anonycord.xcarchive/Products/Applications/Anonycord.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::App not found at $APP_PATH"
+            find build -type d -name "*.app" 2>/dev/null || true
+            ls -la build/ 2>/dev/null || true
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr Anonycord-unsigned.ipa Payload
+          ls -lh Anonycord-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anonycord-custom-blackout-unsigned
+          path: Anonycord-unsigned.ipa
+          retention-days: 14
